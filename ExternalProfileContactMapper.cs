@@ -3,13 +3,13 @@ using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
 
-namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
+namespace Contoso.MemberServices.ExternalServices.Plugin.Services.ExternalProfile
 {
     /// <summary>
-    /// All field-to-entity mapping logic for VA Profile data.
+    /// All field-to-entity mapping logic for external profile data.
     /// Pure data transformation � no plugin context dependency.
     /// </summary>
-    internal static class VAProfileContactMapper
+    internal static class ExternalProfileContactMapper
     {
         /// <summary>
         /// Resolves CRM field names for RESIDENCE vs CORRESPONDENCE address groups.
@@ -50,22 +50,22 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                 if (string.Equals(purposeOfUse, "RESIDENCE", StringComparison.OrdinalIgnoreCase))
                 {
                     return new AddressFieldNames("address1_",
-                        "vhacrm_address1lastupdated", "vhacrm_address1effectivestartdate",
-                        "vhacrm_address1addressoveride", "vhacrm_address1badaddress",
-                        "vhacrm_address1zipcode5", "vhacrm_address1zipcode4",
-                        "vhacrm_address1_stateid", "vhacrm_address1province","vhacrm_address1_countryid");
+                        "app_address1lastupdated", "app_address1effectivestartdate",
+                        "app_address1addressoveride", "app_address1badaddress",
+                        "app_address1zipcode5", "app_address1zipcode4",
+                        "app_address1_stateid", "app_address1province","app_address1_countryid");
                 }
 
                 return new AddressFieldNames("address2_",
-                    "vhacrm_address2lastupdated", "vhacrm_address2effectivestartdate",
-                    "vhacrm_address2addressoveride", "vhacrm_address2badaddress",
-                    "vhacrm_address2zipcode5", "vhacrm_address2zipcode4",
-                    "vhacrm_address2_state_stateid", "vhacrm_address2province", "vhacrm_address2country");
+                    "app_address2lastupdated", "app_address2effectivestartdate",
+                    "app_address2addressoveride", "app_address2badaddress",
+                    "app_address2zipcode5", "app_address2zipcode4",
+                    "app_address2_state_stateid", "app_address2province", "app_address2country");
             }
         }
 
         public static void MapAddress(
-            VAProfileResponse profile,
+            ExternalProfileResponse profile,
             string purposeOfUse,
             Entity contact,
             IOrganizationService service,
@@ -162,37 +162,37 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             tracingService.Trace($"MapAddress [{purposeOfUse}]: HasProvinceName={!string.IsNullOrWhiteSpace(provinceName)}, HasProvinceCode={!string.IsNullOrWhiteSpace(provinceCode)}");
             tracingService.Trace($"MapAddress [{purposeOfUse}]: HasCountryName={!string.IsNullOrWhiteSpace(countryName)}, HasCountryCodeISO2={!string.IsNullOrWhiteSpace(countryCodeISO2)}, HasCountryCodeFIPS={!string.IsNullOrWhiteSpace(countryCodeFIPS)}");
 
-            // Country lookup: primary = match vhacrm_name on countryName;
+            // Country lookup: primary = match app_name on countryName;
             // fallbacks = ISO2 -> FIPS -> ISO3 code lookups against their respective CRM fields
             Guid countryId = Guid.Empty;
 
             if (!string.IsNullOrWhiteSpace(countryName))
             {
                 countryId = ResolveCachedLookup(countryCache, countryName, service, tracingService,
-                    "vhacrm_country", "vhacrm_countryid", "vhacrm_countries", "vhacrm_countryid");
+                    "app_country", "app_countryid", "app_countries", "app_countryid");
             }
 
             if (countryId == Guid.Empty && !string.IsNullOrWhiteSpace(countryCodeISO2))
             {
                 tracingService.Trace($"MapAddress [{purposeOfUse}]: Country name lookup missed, trying countryCodeISO2 fallback");
-                countryId = ResolveCachedLookupByCountryCode(countryCache, countryCodeISO2, "vhacrm_countrycodeiso2", service, tracingService);
+                countryId = ResolveCachedLookupByCountryCode(countryCache, countryCodeISO2, "app_countrycodeiso2", service, tracingService);
             }
 
             if (countryId == Guid.Empty && !string.IsNullOrWhiteSpace(countryCodeFIPS))
             {
                 tracingService.Trace($"MapAddress [{purposeOfUse}]: Country ISO2 lookup missed, trying countryCodeFIPS fallback");
-                countryId = ResolveCachedLookupByCountryCode(countryCache, countryCodeFIPS, "vhacrm_countrycodefips", service, tracingService);
+                countryId = ResolveCachedLookupByCountryCode(countryCache, countryCodeFIPS, "app_countrycodefips", service, tracingService);
             }
 
             if (countryId == Guid.Empty && !string.IsNullOrWhiteSpace(countryCodeISO3))
             {
                 tracingService.Trace($"MapAddress [{purposeOfUse}]: Country FIPS lookup missed, trying countryCodeISO3 fallback");
-                countryId = ResolveCachedLookupByCountryCode(countryCache, countryCodeISO3, "vhacrm_countrycodeiso3", service, tracingService);
+                countryId = ResolveCachedLookupByCountryCode(countryCache, countryCodeISO3, "app_countrycodeiso3", service, tracingService);
             }
 
             if (countryId != Guid.Empty)
             {
-                contact[f.CountryLookup] = new EntityReference("vhacrm_country", countryId);
+                contact[f.CountryLookup] = new EntityReference("app_country", countryId);
                 tracingService.Trace($"MapAddress: Set country lookup {f.CountryLookup} for {purposeOfUse}");
             }
             else
@@ -200,26 +200,26 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                 tracingService.Trace($"MapAddress: Country lookup not resolved for {purposeOfUse}. HasCountryName={!string.IsNullOrWhiteSpace(countryName)}, HasCountryCodeISO2={!string.IsNullOrWhiteSpace(countryCodeISO2)}, HasCountryCodeFIPS={!string.IsNullOrWhiteSpace(countryCodeFIPS)}, HasCountryCodeISO3={!string.IsNullOrWhiteSpace(countryCodeISO3)}");
             }
 
-            // State lookup: primary = match vhacrm_name on stateName;
-            // fallback = match vhacrm_abbreviation_text on stateCode when name lookup misses (e.g. "TX", "VA")
+            // State lookup: primary = match app_name on stateName;
+            // fallback = match app_abbreviation_text on stateCode when name lookup misses (e.g. "TX", "CA")
             Guid stateId = Guid.Empty;
 
             if (!string.IsNullOrWhiteSpace(stateName))
             {
                 stateId = ResolveCachedLookup(stateCache, stateName, service, tracingService,
-                    "vhacrm_state", "vhacrm_stateid", "vhacrm_states", "vhacrm_stateid");
+                    "app_state", "app_stateid", "app_states", "app_stateid");
             }
 
             if (stateId == Guid.Empty && !string.IsNullOrWhiteSpace(stateCode))
             {
                 tracingService.Trace($"MapAddress [{purposeOfUse}]: State name lookup missed, trying abbreviation fallback for stateCode");
                 stateId = ResolveCachedLookupByAbbreviation(stateCache, stateCode, service, tracingService,
-                    "vhacrm_state", "vhacrm_stateid");
+                    "app_state", "app_stateid");
             }
 
             if (stateId != Guid.Empty)
             {
-                contact[f.StateLookup] = new EntityReference("vhacrm_state", stateId);
+                contact[f.StateLookup] = new EntityReference("app_state", stateId);
                 tracingService.Trace($"MapAddress: Set state lookup {f.StateLookup} for {purposeOfUse}");
             }
             else
@@ -244,7 +244,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             }
         }
 
-        public static void MapPhone(VAProfileResponse profile, string phoneType, Entity contact, string fieldName, ITracingService tracingService)
+        public static void MapPhone(ExternalProfileResponse profile, string phoneType, Entity contact, string fieldName, ITracingService tracingService)
         {
             // Resolve group field names
             string lastUpdatedFieldName = null;
@@ -255,27 +255,27 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
 
             if (string.Equals(fieldName, "telephone1", StringComparison.OrdinalIgnoreCase))
             {
-                lastUpdatedFieldName = "vhacrm_telephone1lastupdated";
-                deliveryStatusFieldName = "vhacrm_telephone1deliverystatus";
-                countryCodeFieldName = "vhacrm_telephone1countrycode";
-                extensionFieldName = "vhacrm_telephone1extension";
-                internationalIndicatorFieldName = "vhacrm_telephone1internationalindicator";
+                lastUpdatedFieldName = "app_telephone1lastupdated";
+                deliveryStatusFieldName = "app_telephone1deliverystatus";
+                countryCodeFieldName = "app_telephone1countrycode";
+                extensionFieldName = "app_telephone1extension";
+                internationalIndicatorFieldName = "app_telephone1internationalindicator";
             }
             else if (string.Equals(fieldName, "telephone2", StringComparison.OrdinalIgnoreCase))
             {
-                lastUpdatedFieldName = "vhacrm_telephone2lastupdated";
-                deliveryStatusFieldName = "vhacrm_telephone2deliverystatus";
-                countryCodeFieldName = "vhacrm_telephone2countrycode";
-                extensionFieldName = "vhacrm_telephone2extension";
-                internationalIndicatorFieldName = "vhacrm_telephone2internationalindicator";
+                lastUpdatedFieldName = "app_telephone2lastupdated";
+                deliveryStatusFieldName = "app_telephone2deliverystatus";
+                countryCodeFieldName = "app_telephone2countrycode";
+                extensionFieldName = "app_telephone2extension";
+                internationalIndicatorFieldName = "app_telephone2internationalindicator";
             }
             else if (string.Equals(fieldName, "telephone3", StringComparison.OrdinalIgnoreCase))
             {
-                lastUpdatedFieldName = "vhacrm_telephone3lastupdated";
-                deliveryStatusFieldName = "vhacrm_telephone3deliverystatus";
-                countryCodeFieldName = "vhacrm_telephone3countrycode";
-                extensionFieldName = "vhacrm_telephone3extension";
-                internationalIndicatorFieldName = "vhacrm_telephone3internationalindicator";
+                lastUpdatedFieldName = "app_telephone3lastupdated";
+                deliveryStatusFieldName = "app_telephone3deliverystatus";
+                countryCodeFieldName = "app_telephone3countrycode";
+                extensionFieldName = "app_telephone3extension";
+                internationalIndicatorFieldName = "app_telephone3internationalindicator";
             }
 
             // Always clear the phone group first to remove stale data
@@ -348,12 +348,12 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             tracingService.Trace($"MapPhone [{phoneType}]: Mapped to {fieldName}");
         }
 
-        public static void MapEmail(VAProfileResponse profile, Entity contact, ITracingService tracingService)
+        public static void MapEmail(ExternalProfileResponse profile, Entity contact, ITracingService tracingService)
         {
             // Always clear the email group first to remove stale data
             contact["emailaddress1"] = null;
-            contact["vhacrm_emailaddress1lastupdated"] = null;
-            contact["vhacrm_emailaddress1deliverystatus"] = null;
+            contact["app_emailaddress1lastupdated"] = null;
+            contact["app_emailaddress1deliverystatus"] = null;
             tracingService.Trace("MapEmail: Cleared group fields");
 
             var emails = profile?.ContactInformation?.Emails;
@@ -372,15 +372,15 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
 
             if (email.UpdateDate.HasValue)
             {
-                contact["vhacrm_emailaddress1lastupdated"] = email.UpdateDate.Value;
-                tracingService.Trace("MapEmail: Set vhacrm_emailaddress1lastupdated");
+                contact["app_emailaddress1lastupdated"] = email.UpdateDate.Value;
+                tracingService.Trace("MapEmail: Set app_emailaddress1lastupdated");
             }
 
             var rawDeliveryStatus = email.EmailDeliveryBio?.DeliveryStatus;
             if (!string.IsNullOrWhiteSpace(rawDeliveryStatus))
             {
-                contact["vhacrm_emailaddress1deliverystatus"] = rawDeliveryStatus;
-                tracingService.Trace("MapEmail: Set vhacrm_emailaddress1deliverystatus");
+                contact["app_emailaddress1deliverystatus"] = rawDeliveryStatus;
+                tracingService.Trace("MapEmail: Set app_emailaddress1deliverystatus");
             }
 
             tracingService.Trace("MapEmail: Mapping complete");
@@ -394,7 +394,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                 contact[field] = null;
         }
 
-        private static VAProfileAddress FindAddressByPOU(VAProfileResponse profile, string pou)
+        private static ExternalProfileAddress FindAddressByPOU(ExternalProfileResponse profile, string pou)
         {
             var addresses = profile?.ContactInformation?.Addresses;
             if (addresses == null) return null;
@@ -406,7 +406,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             return null;
         }
 
-        private static VAProfilePhone FindPhoneByType(VAProfileResponse profile, string phoneType)
+        private static ExternalProfilePhone FindPhoneByType(ExternalProfileResponse profile, string phoneType)
         {
             var phones = profile?.ContactInformation?.Telephones;
             if (phones == null) return null;
@@ -444,7 +444,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         }
 
         /// <summary>
-        /// Looks up a vhacrm_country record by FIPS code (vhacrm_countrycodeiso2).
+        /// Looks up an app_country record by FIPS code (app_countrycodeiso2).
         /// Uses a prefixed cache key to avoid colliding with name-based entries in the same cache.
         /// </summary>
         private static Guid ResolveCachedLookupByCountryCode(
@@ -461,16 +461,16 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             Guid result = Guid.Empty;
             try
             {
-                var query = new QueryExpression("vhacrm_country")
+                var query = new QueryExpression("app_country")
                 {
-                    ColumnSet = new ColumnSet("vhacrm_countryid"),
+                    ColumnSet = new ColumnSet("app_countryid"),
                     Criteria = new FilterExpression(),
                     TopCount = 1
                 };
                 query.Criteria.AddCondition(crmFieldName, ConditionOperator.Equal, codeValue);
 
                 var results = service.RetrieveMultiple(query);
-                tracingService.Trace($"LookupReference: Queried 'vhacrm_country' by '{crmFieldName}' for '{codeValue}', found {results.Entities.Count} matches");
+                tracingService.Trace($"LookupReference: Queried 'app_country' by '{crmFieldName}' for '{codeValue}', found {results.Entities.Count} matches");
 
                 if (results.Entities.Count > 0)
                     result = results.Entities[0].Id;
@@ -485,7 +485,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         }
 
         /// <summary>
-        /// Looks up a vhacrm_state record by abbreviation (vhacrm_abbreviation_text), e.g. "TX", "VA".
+        /// Looks up an app_state record by abbreviation (app_abbreviation_text), e.g. "TX", "CA".
         /// Uses a prefixed cache key to avoid colliding with name-based entries in the same cache.
         /// </summary>
         private static Guid ResolveCachedLookupByAbbreviation(
@@ -493,10 +493,10 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             string code,
             IOrganizationService service,
             ITracingService tracingService,
-            string entityName = "vhacrm_state",
-            string idColumn = "vhacrm_stateid")
+            string entityName = "app_state",
+            string idColumn = "app_stateid")
         {
-            // Prefix so "TX" (abbreviation key) never collides with a record whose vhacrm_name is "TX"
+            // Prefix so "TX" (abbreviation key) never collides with a record whose app_name is "TX"
             var cacheKey = $"__abbr__{code}";
             if (cache.TryGetValue(cacheKey, out var cached))
                 return cached;
@@ -510,7 +510,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                     Criteria = new FilterExpression(),
                     TopCount = 1
                 };
-                query.Criteria.AddCondition("vhacrm_abbreviation_text", ConditionOperator.Equal, code);
+                query.Criteria.AddCondition("app_abbreviation_text", ConditionOperator.Equal, code);
 
                 var results = service.RetrieveMultiple(query);
                 tracingService.Trace($"LookupReference: Queried '{entityName}' by abbreviation for '{code}', found {results.Entities.Count} matches");
@@ -568,7 +568,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                 Criteria = new FilterExpression(),
                 TopCount = 1
             };
-            query.Criteria.AddCondition("vhacrm_name", ConditionOperator.Equal, name);
+            query.Criteria.AddCondition("app_name", ConditionOperator.Equal, name);
 
             var results = service.RetrieveMultiple(query);
             tracingService.Trace($"LookupReference: Queried '{entityName}' for '{name}', found {results.Entities.Count} matches");

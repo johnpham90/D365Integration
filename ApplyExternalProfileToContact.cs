@@ -6,10 +6,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
+namespace Contoso.MemberServices.ExternalServices.Plugin.Services.ExternalProfile
 {
     /// <summary>
-    /// Custom API plugin that applies VA Profile contact information to a Dataverse contact.
+    /// Custom API plugin that applies external profile contact information to a Dataverse contact.
     ///
     /// Mappings (high-level):
     /// - Addresses (RESIDENCE -> address1_*, CORRESPONDENCE -> address2_*): lines, city, postal, state/country text,
@@ -21,9 +21,9 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
     /// - Start/end with operation name and correlation identifiers.
     /// - High-level counts and outcome only.
     /// - WARN prefix for meaningful anomalies.
-    /// - No PII (ICN, email, phone, address lines).
+    /// - No PII (patient ID, email, phone, address lines).
     /// </summary>
-    public class ApplyVAProfileToContact : IPlugin
+    public class ApplyExternalProfileToContact : IPlugin
     {
         public void Execute(IServiceProvider serviceProvider)
         {
@@ -38,26 +38,26 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             var sw = Stopwatch.StartNew();
 
             tracingService.Trace(
-                $"ApplyVAProfileToContact started; CorrelationId={context.CorrelationId}; RequestId={context.RequestId}; Depth={context.Depth}; MessageName={context.MessageName}");
+                $"ApplyExternalProfileToContact started; CorrelationId={context.CorrelationId}; RequestId={context.RequestId}; Depth={context.Depth}; MessageName={context.MessageName}");
 
             try
             {
                 // Guard: only execute when invoked directly as this Custom API.
                 // MessageName check is depth-agnostic, allowing calls from other plugins at any depth.
-                if (!string.Equals(context.MessageName, "vhacrm_ApplyVAProfileToContact", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(context.MessageName, "app_ApplyExternalProfileToContact", StringComparison.OrdinalIgnoreCase))
                 {
-                    tracingService.Trace($"WARN ApplyVAProfileToContact: unexpected MessageName={context.MessageName}; skipping");
+                    tracingService.Trace($"WARN ApplyExternalProfileToContact: unexpected MessageName={context.MessageName}; skipping");
                     context.OutputParameters["Success"] = true;
                     return;
                 }
 
                 // Resolve inputs
                 Guid contactId;
-                string patientICN;
+                string patientId;
                 try
                 {
                     contactId = GetRequiredGuidInput(context, "ContactId");
-                    patientICN = GetRequiredStringInput(context, "PatientICN", tracingService);
+                    patientId = GetRequiredStringInput(context, "PatientId", tracingService);
                 }
                 catch (InvalidPluginExecutionException inputEx)
                 {
@@ -65,7 +65,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                     return;
                 }
 
-                tracingService.Trace($"ApplyVAProfileToContact: inputs validated; ContactId={contactId}");
+                tracingService.Trace($"ApplyExternalProfileToContact: inputs validated; ContactId={contactId}");
 
                 if (!ValidateContactExists(service, contactId, tracingService))
                 {
@@ -73,11 +73,11 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                     return;
                 }
 
-                // Retrieve VA Profile data
-                VAProfileResponse vaProfileData;
+                // Retrieve external profile data
+                ExternalProfileResponse profileData;
                 try
                 {
-                    vaProfileData = GetVAProfileData(service, contactId, patientICN, tracingService, context);
+                    profileData = GetExternalProfileData(service, contactId, patientId, tracingService, context);
                 }
                 catch (InvalidPluginExecutionException profileEx)
                 {
@@ -85,30 +85,30 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                     return;
                 }
 
-                if (vaProfileData == null)
+                if (profileData == null)
                 {
-                    Fail(context, tracingService, sw, "VA Profile data not found");
+                    Fail(context, tracingService, sw, "External profile data not found");
                     return;
                 }
 
-                var addrCount = vaProfileData.ContactInformation?.Addresses?.Length ?? 0;
-                var phoneCount = vaProfileData.ContactInformation?.Telephones?.Length ?? 0;
-                var emailCount = vaProfileData.ContactInformation?.Emails?.Length ?? 0;
-                tracingService.Trace($"ApplyVAProfileToContact: VA Profile retrieved; addresses={addrCount}; phones={phoneCount}; emails={emailCount}");
+                var addrCount = profileData.ContactInformation?.Addresses?.Length ?? 0;
+                var phoneCount = profileData.ContactInformation?.Telephones?.Length ?? 0;
+                var emailCount = profileData.ContactInformation?.Emails?.Length ?? 0;
+                tracingService.Trace($"ApplyExternalProfileToContact: external profile retrieved; addresses={addrCount}; phones={phoneCount}; emails={emailCount}");
 
                 // Build contact update
                 var contact = new Entity("contact", contactId);
                 var stateCache = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
                 var countryCache = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
 
-                VAProfileContactMapper.MapAddress(vaProfileData, "RESIDENCE", contact, service, tracingService, stateCache, countryCache);
-                VAProfileContactMapper.MapAddress(vaProfileData, "CORRESPONDENCE", contact, service, tracingService, stateCache, countryCache);
-                VAProfileContactMapper.MapPhone(vaProfileData, "HOME", contact, "telephone1", tracingService);
-                VAProfileContactMapper.MapPhone(vaProfileData, "MOBILE", contact, "telephone2", tracingService);
-                VAProfileContactMapper.MapPhone(vaProfileData, "WORK", contact, "telephone3", tracingService);
-                VAProfileContactMapper.MapEmail(vaProfileData, contact, tracingService);
+                ExternalProfileContactMapper.MapAddress(profileData, "RESIDENCE", contact, service, tracingService, stateCache, countryCache);
+                ExternalProfileContactMapper.MapAddress(profileData, "CORRESPONDENCE", contact, service, tracingService, stateCache, countryCache);
+                ExternalProfileContactMapper.MapPhone(profileData, "HOME", contact, "telephone1", tracingService);
+                ExternalProfileContactMapper.MapPhone(profileData, "MOBILE", contact, "telephone2", tracingService);
+                ExternalProfileContactMapper.MapPhone(profileData, "WORK", contact, "telephone3", tracingService);
+                ExternalProfileContactMapper.MapEmail(profileData, contact, tracingService);
 
-                tracingService.Trace($"ApplyVAProfileToContact: mapping complete; attributeCount={contact.Attributes.Count}");
+                tracingService.Trace($"ApplyExternalProfileToContact: mapping complete; attributeCount={contact.Attributes.Count}");
 
                 if (contact.Attributes.Count > 0)
                 {
@@ -118,20 +118,20 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
 
                     // Stamp sync time only after the main update succeeds
                     var syncUpdate = new Entity("contact", contactId);
-                    syncUpdate["vhacrm_lastvaprofilesynctime"] = DateTime.UtcNow;
+                    syncUpdate["app_lastexternalprofilesynctime"] = DateTime.UtcNow;
                     var syncRequest = new UpdateRequest { Target = syncUpdate };
                     syncRequest.Parameters["BypassCustomPluginExecution"] = true;
                     service.Execute(syncRequest);
                 }
                 else
                 {
-                    tracingService.Trace("WARN ApplyVAProfileToContact: no attributes mapped; contact update skipped");
+                    tracingService.Trace("WARN ApplyExternalProfileToContact: no attributes mapped; contact update skipped");
                 }
 
                 sw.Stop();
                 context.OutputParameters["Success"] = true;
                 context.OutputParameters["ErrorMessage"] = string.Empty;
-                tracingService.Trace($"ApplyVAProfileToContact success; elapsedMs={sw.ElapsedMilliseconds}");
+                tracingService.Trace($"ApplyExternalProfileToContact success; elapsedMs={sw.ElapsedMilliseconds}");
             }
             catch (InvalidPluginExecutionException ipex)
             {
@@ -151,9 +151,9 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         {
             sw.Stop();
             if (ex != null)
-                trace.Trace($"ApplyVAProfileToContact failed; message={message}; exType={ex.GetType().FullName}; detail={ex.Message}; elapsedMs={sw.ElapsedMilliseconds}");
+                trace.Trace($"ApplyExternalProfileToContact failed; message={message}; exType={ex.GetType().FullName}; detail={ex.Message}; elapsedMs={sw.ElapsedMilliseconds}");
             else
-                trace.Trace($"ApplyVAProfileToContact failed; message={message}; elapsedMs={sw.ElapsedMilliseconds}");
+                trace.Trace($"ApplyExternalProfileToContact failed; message={message}; elapsedMs={sw.ElapsedMilliseconds}");
 
             context.OutputParameters["Success"] = false;
             context.OutputParameters["ErrorMessage"] = message;
@@ -207,18 +207,18 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             return value;
         }
 
-        // Sentinel values written to vhacrm_vaprofilelaststatuscode when the HTTP transport
+        // Sentinel values written to app_externalprofilelaststatuscode when the HTTP transport
         // succeeded but no usable profile came back. Negative so they can never collide with a
         // real HTTP status code, and so a retry sweeper can tell them apart from a genuine 200.
-        private const int StatusNoResponseBody = -1;   // VAProfileData empty or missing
+        private const int StatusNoResponseBody = -1;   // ExternalProfileData empty or missing
         private const int StatusMalformedBody = -2;    // deserialization failed, or envelope was null
         private const int StatusApplicationError = -3; // envelope.ErrorOccurred == true
         private const int StatusNoProfileData = -4;    // envelope parsed but Profile was null
 
-        private VAProfileResponse GetVAProfileData(IOrganizationService service, Guid contactId, string icn, ITracingService tracingService, IPluginExecutionContext pluginContext)
+        private ExternalProfileResponse GetExternalProfileData(IOrganizationService service, Guid contactId, string patientId, ITracingService tracingService, IPluginExecutionContext pluginContext)
         {
-            if (string.IsNullOrWhiteSpace(icn))
-                throw new InvalidPluginExecutionException("PatientICN is required.");
+            if (string.IsNullOrWhiteSpace(patientId))
+                throw new InvalidPluginExecutionException("PatientId is required.");
 
             // Absent, null, or a non-bool all mean "not the retry sweep", which is the safe
             // default: an unaware caller re-opens the retry budget rather than silently losing it.
@@ -227,8 +227,8 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                           && pluginContext.InputParameters["IsRetry"] is bool retryFlag
                           && retryFlag;
 
-            var request = new OrganizationRequest("vhacrm_GetVAProfileData");
-            request.Parameters["PatientICN"] = icn;
+            var request = new OrganizationRequest("app_GetExternalProfileData");
+            request.Parameters["PatientId"] = patientId;
 
             var response = service.Execute(request);
 
@@ -255,77 +255,77 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                 {
                     var outcome = ClassifyOutcome(httpStatusCode);
 
-                    if (outcome == VAProfileSyncOutcome.Success)
+                    if (outcome == ExternalProfileSyncOutcome.Success)
                     {
-                        tracingService.Trace($"GetVAProfileData: HTTP {httpStatusCode} (success)");
+                        tracingService.Trace($"GetExternalProfileData: HTTP {httpStatusCode} (success)");
                     }
-                    else if (outcome == VAProfileSyncOutcome.TransientFailure)
+                    else if (outcome == ExternalProfileSyncOutcome.TransientFailure)
                     {
-                        var msg = $"VA Profile API returned HTTP {httpStatusCode} (transient failure). " + (errorMessage ?? "See trace for details");
-                        tracingService.Trace($"GetVAProfileData: {msg}");
+                        var msg = $"External profile API returned HTTP {httpStatusCode} (transient failure). " + (errorMessage ?? "See trace for details");
+                        tracingService.Trace($"GetExternalProfileData: {msg}");
                         throw new InvalidPluginExecutionException(msg);
                     }
-                    else if (outcome == VAProfileSyncOutcome.PermanentFailure)
+                    else if (outcome == ExternalProfileSyncOutcome.PermanentFailure)
                     {
-                        var msg = $"VA Profile API returned HTTP {httpStatusCode} (permanent failure). " + (errorMessage ?? "See trace for details");
-                        tracingService.Trace($"GetVAProfileData: {msg}");
+                        var msg = $"External profile API returned HTTP {httpStatusCode} (permanent failure). " + (errorMessage ?? "See trace for details");
+                        tracingService.Trace($"GetExternalProfileData: {msg}");
                         throw new InvalidPluginExecutionException(msg);
                     }
                     else
                     {
                         // Unknown = transport failure (no HTTP response received), not a genuine success.
-                        var msg = $"VA Profile API call failed with no HTTP response (transport failure). " + (errorMessage ?? "See trace for details");
-                        tracingService.Trace($"GetVAProfileData: {msg}");
+                        var msg = $"External profile API call failed with no HTTP response (transport failure). " + (errorMessage ?? "See trace for details");
+                        tracingService.Trace($"GetExternalProfileData: {msg}");
                         throw new InvalidPluginExecutionException(msg);
                     }
                 }
 
-                var raw = response.Results.Contains("VAProfileData")
-                    ? response.Results["VAProfileData"] as string
+                var raw = response.Results.Contains("ExternalProfileData")
+                    ? response.Results["ExternalProfileData"] as string
                     : null;
 
-                if (raw == null && response.Results.Contains("VAProfileData") && response.Results["VAProfileData"] != null)
-                    tracingService.Trace($"WARN GetVAProfileData: VAProfileData key is not a string; actualType={response.Results["VAProfileData"].GetType().FullName}");
+                if (raw == null && response.Results.Contains("ExternalProfileData") && response.Results["ExternalProfileData"] != null)
+                    tracingService.Trace($"WARN GetExternalProfileData: ExternalProfileData key is not a string; actualType={response.Results["ExternalProfileData"].GetType().FullName}");
 
                 if (string.IsNullOrWhiteSpace(raw))
                 {
                     recordedStatus = StatusNoResponseBody;
-                    tracingService.Trace("WARN GetVAProfileData: no response body returned");
+                    tracingService.Trace("WARN GetExternalProfileData: no response body returned");
                     return null;
                 }
 
-                VAProfileEnvelope envelope;
+                ExternalProfileEnvelope envelope;
                 try
                 {
-                    envelope = JsonSerializer.Deserialize<VAProfileEnvelope>(raw, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    envelope = JsonSerializer.Deserialize<ExternalProfileEnvelope>(raw, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 }
                 catch (Exception ex)
                 {
                     recordedStatus = StatusMalformedBody;
-                    tracingService.Trace($"WARN GetVAProfileData: failed to deserialize envelope; error={ex.Message}");
+                    tracingService.Trace($"WARN GetExternalProfileData: failed to deserialize envelope; error={ex.Message}");
                     throw;
                 }
 
                 if (envelope == null)
                 {
                     recordedStatus = StatusMalformedBody;
-                    tracingService.Trace("WARN GetVAProfileData: envelope deserialized to null");
+                    tracingService.Trace("WARN GetExternalProfileData: envelope deserialized to null");
                     return null;
                 }
 
                 if (envelope.Body != null)
                     envelope = envelope.Body;
 
-                // HttpStatusCode is EIS's status, not VA Profile's. EIS terminates the backend
+                // HttpStatusCode is the gateway's status, not the backend's. The gateway terminates the backend
                 // response and re-emits its own, so a backend failure can surface as a wire 200.
                 // Whenever the envelope carries backendStatus, prefer it: it is the only
-                // machine-readable view of what VA Profile actually returned. Applies to the
+                // machine-readable view of what the backend actually returned. Applies to the
                 // success path too, so the persisted value has one consistent meaning.
                 if (envelope.BackendStatus.HasValue)
                 {
                     if (envelope.BackendStatus != httpStatusCode)
                         tracingService.Trace(
-                            $"GetVAProfileData: status divergence; eisStatus={httpStatusCode}; " +
+                            $"GetExternalProfileData: status divergence; gatewayStatus={httpStatusCode}; " +
                             $"backendStatus={envelope.BackendStatus}. Recording backendStatus.");
 
                     recordedStatus = envelope.BackendStatus;
@@ -337,9 +337,9 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                         ? envelope.Data.Messages[0]
                         : null;
 
-                    var msg = firstMessage?.Text ?? "VA Profile returned an error.";
+                    var msg = firstMessage?.Text ?? "External profile service returned an error.";
 
-                    // EIS reports the true backend status inside the envelope, so classify on that.
+                    // The gateway reports the true backend status inside the envelope, so classify on that.
                     // A throttled backend (429) is then treated as transient rather than a generic
                     // application error, and lands in the same retry bucket as a wire-level 429.
                     // Guard against a 2xx backendStatus paired with errorOccurred=true: the two
@@ -347,12 +347,12 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                     // would make the record invisible to the retry sweeper.
                     var backendOutcome = ClassifyOutcome(envelope.BackendStatus);
 
-                    recordedStatus = backendOutcome == VAProfileSyncOutcome.Success
+                    recordedStatus = backendOutcome == ExternalProfileSyncOutcome.Success
                         ? StatusApplicationError
                         : envelope.BackendStatus ?? StatusApplicationError;
 
                     tracingService.Trace(
-                        $"WARN GetVAProfileData: VA Profile API error; backendStatus={envelope.BackendStatus}; " +
+                        $"WARN GetExternalProfileData: external profile API error; backendStatus={envelope.BackendStatus}; " +
                         $"outcome={backendOutcome}; code={firstMessage?.Code}; key={firstMessage?.Key}; " +
                         $"severity={firstMessage?.Severity}; message={msg}");
 
@@ -363,7 +363,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
                 if (profile == null)
                 {
                     recordedStatus = StatusNoProfileData;
-                    tracingService.Trace("WARN GetVAProfileData: envelope contained no profile data");
+                    tracingService.Trace("WARN GetExternalProfileData: envelope contained no profile data");
                 }
 
                 return profile;
@@ -402,7 +402,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             }
         }
 
-        private enum VAProfileSyncOutcome
+        private enum ExternalProfileSyncOutcome
         {
             Success,
             TransientFailure,
@@ -410,27 +410,27 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             Unknown
         }
 
-        private static VAProfileSyncOutcome ClassifyOutcome(int? httpStatusCode)
+        private static ExternalProfileSyncOutcome ClassifyOutcome(int? httpStatusCode)
         {
             if (httpStatusCode == null || httpStatusCode == 0)
-                return VAProfileSyncOutcome.Unknown;
+                return ExternalProfileSyncOutcome.Unknown;
 
             if (httpStatusCode >= 200 && httpStatusCode < 300)
-                return VAProfileSyncOutcome.Success;
+                return ExternalProfileSyncOutcome.Success;
 
             // Retryable 4xx codes must be checked before the general 4xx range below,
             // otherwise 429 would be classified permanent and never retried.
             if (httpStatusCode == 408 || httpStatusCode == 429)
-                return VAProfileSyncOutcome.TransientFailure;
+                return ExternalProfileSyncOutcome.TransientFailure;
 
             if (httpStatusCode >= 400 && httpStatusCode < 500)
-                return VAProfileSyncOutcome.PermanentFailure;
+                return ExternalProfileSyncOutcome.PermanentFailure;
 
             // All 5xx are treated as transient, including 502/503/504.
             if (httpStatusCode >= 500)
-                return VAProfileSyncOutcome.TransientFailure;
+                return ExternalProfileSyncOutcome.TransientFailure;
 
-            return VAProfileSyncOutcome.Unknown;
+            return ExternalProfileSyncOutcome.Unknown;
         }
 
         private static void RecordSyncAttempt(IOrganizationService service, Guid contactId, int? httpStatusCode, bool isRetry, ITracingService trace)
@@ -438,13 +438,13 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
             try
             {
                 var update = new Entity("contact", contactId);
-                update["vhacrm_vaprofilelaststatuscode"] = httpStatusCode;
-                update["vhacrm_vaprofilelastattempttime"] = DateTime.UtcNow;
+                update["app_externalprofilelaststatuscode"] = httpStatusCode;
+                update["app_externalprofilelastattempttime"] = DateTime.UtcNow;
 
                 // Any caller other than the sweep is a deliberate request, so it re-opens the
                 // retry budget regardless of outcome — a throttled request still needs retrying.
                 if (!isRetry)
-                    update["vhacrm_vaprofileretrycount"] = 0;
+                    update["app_externalprofileretrycount"] = 0;
 
                 var request = new UpdateRequest { Target = update };
                 request.Parameters["BypassCustomPluginExecution"] = true;

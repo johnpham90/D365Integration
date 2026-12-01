@@ -1,29 +1,29 @@
 using System;
 using System.Text.Json.Serialization;
 
-namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
+namespace Contoso.MemberServices.ExternalServices.Plugin.Services.ExternalProfile
 {
-    // Envelope matching GetVAProfileDataPlugin response wrapper
-    internal class VAProfileEnvelope
+    // Envelope matching GetExternalProfileDataPlugin response wrapper
+    internal class ExternalProfileEnvelope
     {
         public bool ErrorOccurred { get; set; }
-        public VAProfileEnvelopeData Data { get; set; }
-        public VAProfileEnvelope Body { get; set; }
+        public ExternalProfileEnvelopeData Data { get; set; }
+        public ExternalProfileEnvelope Body { get; set; }
 
-        // EIS wraps backend failures in an HTTP 200 envelope. "status" is what EIS returned to us;
-        // "backendStatus" is what VA Profile actually returned. A backendStatus of 429 is therefore
+        // The gateway wraps backend failures in an HTTP 200 envelope. "status" is what the gateway returned to us;
+        // "backendStatus" is what the profile service actually returned. A backendStatus of 429 is therefore
         // a throttle that never surfaces as a real HTTP 429 on the wire.
         public int? Status { get; set; }
         public int? BackendStatus { get; set; }
     }
 
-    internal class VAProfileEnvelopeData
+    internal class ExternalProfileEnvelopeData
     {
-        public VAProfileMessage[] Messages { get; set; }
-        public VAProfileResponse Profile { get; set; }
+        public ExternalProfileMessage[] Messages { get; set; }
+        public ExternalProfileResponse Profile { get; set; }
     }
 
-    internal class VAProfileMessage
+    internal class ExternalProfileMessage
     {
         // Stable machine-readable identifiers; prefer these over Text, which is prose.
         public string Code { get; set; }
@@ -32,20 +32,20 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         public string Text { get; set; }
     }
 
-    // DTOs aligned to the VA Profile JSON used by mapping code
-    public class VAProfileResponse
+    // DTOs aligned to the external profile JSON used by mapping code
+    public class ExternalProfileResponse
     {
-        public VAProfileContactInfo ContactInformation { get; set; }
+        public ExternalProfileContactInfo ContactInformation { get; set; }
     }
 
-    public class VAProfileContactInfo
+    public class ExternalProfileContactInfo
     {
-        public VAProfileAddress[] Addresses { get; set; }
-        public VAProfilePhone[] Telephones { get; set; }
-        public VAProfileEmail[] Emails { get; set; }
+        public ExternalProfileAddress[] Addresses { get; set; }
+        public ExternalProfilePhone[] Telephones { get; set; }
+        public ExternalProfileEmail[] Emails { get; set; }
     }
 
-    public class VAProfileAddress
+    public class ExternalProfileAddress
     {
         public string AddressPOU { get; set; }
         public string AddressType { get; set; }
@@ -56,9 +56,9 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         public string ZipCode5 { get; set; }
         public string ZipCode4 { get; set; }
         public string IntPostalCode { get; set; }
-        public VAProfileState State { get; set; }
-        public VAProfileCountry Country { get; set; }
-        public VAProfileProvince Province { get; set; }
+        public ExternalProfileState State { get; set; }
+        public ExternalProfileCountry Country { get; set; }
+        public ExternalProfileProvince Province { get; set; }
         public DateTime? UpdateDate { get; set; }
         public DateTime? EffectiveStartDate { get; set; }
 
@@ -67,19 +67,19 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         public bool? BadAddress { get; set; }
     }
 
-    public class VAProfileState
+    public class ExternalProfileState
     {
         public string StateCode { get; set; }
         public string StateName { get; set; }
     }
 
-    public class VAProfileProvince
+    public class ExternalProfileProvince
     {
         public string ProvinceCode { get; set; }
         public string ProvinceName { get; set; }
     }
 
-    public class VAProfileCountry
+    public class ExternalProfileCountry
     {
         public string CountryName { get; set; }
         public string CountryCodeFIPS { get; set; }
@@ -87,7 +87,7 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         public string CountryCodeISO3 { get; set; }
     }
 
-    public class VAProfilePhone
+    public class ExternalProfilePhone
     {
         public string PhoneType { get; set; }
         public string CountryCode { get; set; }
@@ -101,10 +101,10 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         public DateTime? EffectiveStartDate { get; set; }
 
         [JsonPropertyName("textMessageDeliveryBio")]
-        public VAProfilePhoneDeliveryBio PhoneDeliveryBio { get; set; }
+        public ExternalProfilePhoneDeliveryBio PhoneDeliveryBio { get; set; }
     }
 
-    public class VAProfilePhoneDeliveryBio
+    public class ExternalProfilePhoneDeliveryBio
     {
         public string SourceSystem { get; set; }
         public DateTime? SourceDate { get; set; }
@@ -112,17 +112,17 @@ namespace VA.MemberServices.ExternalServices.Plugin.Services.VAProfile
         public string DeliveryStatus { get; set; }
     }
 
-    public class VAProfileEmail
+    public class ExternalProfileEmail
     {
         public string EmailAddressText { get; set; }
 
         public DateTime? UpdateDate { get; set; }
         public DateTime? EffectiveStartDate { get; set; }
 
-        public VAProfileEmailDeliveryBio EmailDeliveryBio { get; set; }
+        public ExternalProfileEmailDeliveryBio EmailDeliveryBio { get; set; }
     }
 
-    public class VAProfileEmailDeliveryBio
+    public class ExternalProfileEmailDeliveryBio
     {
         public string SourceSystem { get; set; }
         public DateTime? SourceDate { get; set; }

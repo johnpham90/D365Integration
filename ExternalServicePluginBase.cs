@@ -9,12 +9,12 @@ using Microsoft.Xrm.Sdk.Query;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace VA.MemberServices.ExternalServices.Plugin
+namespace Contoso.MemberServices.ExternalServices.Plugin
 {
     /// <summary>
     /// Abstract base class for all external-service proxy plugins.
     /// Subclasses implement BuildUrl() and ConfigureRequest() to customise per-service behavior.
-    /// All plugins run under system context so user Read privilege on bah_keyvaluepair / mcs_setting
+    /// All plugins run under system context so user Read privilege on app_keyvaluepair / app_setting
     /// can be removed.
     /// </summary>
     public abstract class ExternalServicePluginBase : IPlugin
@@ -27,12 +27,12 @@ namespace VA.MemberServices.ExternalServices.Plugin
         private static readonly ConcurrentDictionary<string, CacheEntry> _tokenCache =
             new ConcurrentDictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
 
-        private static readonly ConcurrentDictionary<string, CacheEntry> _mspCache =
+        private static readonly ConcurrentDictionary<string, CacheEntry> _apiKeyCache =
             new ConcurrentDictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
 
         private static readonly object _kvpLock = new object();
         private static readonly object _tokenLock = new object();
-        private static readonly object _mspLock = new object();
+        private static readonly object _apiKeyLock = new object();
 
         private const int KvpCacheTTLMinutes = 5;
         private const int TokenPreExpiryMinutes = 5;
@@ -65,7 +65,7 @@ namespace VA.MemberServices.ExternalServices.Plugin
         protected abstract string BuildUrl(string endpoint, IPluginExecutionContext context);
 
         /// <summary>
-        /// Return the bah_keyvaluepair key name for the endpoint URL.
+        /// Return the app_keyvaluepair key name for the endpoint URL.
         /// </summary>
         protected abstract string EndpointKeyName(IPluginExecutionContext context);
 
@@ -81,13 +81,13 @@ namespace VA.MemberServices.ExternalServices.Plugin
         protected virtual string OAuthResource => null;
 
         /// <summary>
-        /// Whether this service requires MSP / APIM subscription-key headers.
+        /// Whether this service requires API-management subscription-key headers.
         /// </summary>
-        protected virtual bool RequiresMSPKeys => false;
+        protected virtual bool RequiresApiKeys => false;
 
         /// <summary>
         /// Opt-in flag to report HTTP failures via output parameters instead of throwing.
-        /// Defaults false — existing behavior unchanged for iHUB, ESR, Meds plugins.
+        /// Defaults false — existing behavior unchanged for other plugins.
         /// </summary>
         protected virtual bool SuppressExceptions => false;
 
@@ -144,11 +144,11 @@ namespace VA.MemberServices.ExternalServices.Plugin
 
             try
             {
-                // 1. Read endpoint URL from bah_keyvaluepair
+                // 1. Read endpoint URL from app_keyvaluepair
                 string endpointKey = EndpointKeyName(context);
                 string endpoint = GetKVPValue(service, endpointKey, trace);
                 if (string.IsNullOrWhiteSpace(endpoint))
-                    throw new InvalidPluginExecutionException($"Endpoint key '{endpointKey}' not found in bah_keyvaluepair.");
+                    throw new InvalidPluginExecutionException($"Endpoint key '{endpointKey}' not found in app_keyvaluepair.");
 
                 // 2. Build the full URL
                 string url = BuildUrl(endpoint, context);
@@ -163,16 +163,16 @@ namespace VA.MemberServices.ExternalServices.Plugin
                         throw new InvalidPluginExecutionException("Failed to acquire OAuth token.");
                 }
 
-                // 4. Get MSP subscription keys if needed
-                MSPKeys mspKeys = null;
-                if (RequiresMSPKeys)
+                // 4. Get API subscription keys if needed
+                ApiKeys apiKeys = null;
+                if (RequiresApiKeys)
                 {
-                    mspKeys = GetMSPKeys(service, trace);
+                    apiKeys = GetApiKeys(service, trace);
                 }
 
                 // 5. Call the external service
                 string requestBody = RequestBody(context);
-                string responseBody = CallExternalService(url, bearerToken, mspKeys, requestBody, trace, context, service, out int httpStatusCode);
+                string responseBody = CallExternalService(url, bearerToken, apiKeys, requestBody, trace, context, service, out int httpStatusCode);
 
                 // 6. Return the response
                 context.OutputParameters[ResponseParameterName] = responseBody ?? string.Empty;
@@ -202,7 +202,7 @@ namespace VA.MemberServices.ExternalServices.Plugin
         }
 
 
-        #region GetKVPValue – read bah_keyvaluepair with cache
+        #region GetKVPValue – read app_keyvaluepair with cache
 
         protected string GetKVPValue(IOrganizationService service, string keyName, ITracingService trace)
         {
@@ -216,14 +216,14 @@ namespace VA.MemberServices.ExternalServices.Plugin
                 if (_kvpCache.TryGetValue(cacheKey, out entry) && entry.Expiry > DateTime.UtcNow)
                     return entry.Value;
 
-                var query = new QueryExpression("bah_keyvaluepair")
+                var query = new QueryExpression("app_keyvaluepair")
                 {
-                    ColumnSet = new ColumnSet("bah_name_text", "bah_stringvalue_text"),
+                    ColumnSet = new ColumnSet("app_name_text", "app_stringvalue_text"),
                     Criteria = new FilterExpression
                     {
                         Conditions =
                         {
-                            new ConditionExpression("bah_name_text", ConditionOperator.Equal, keyName)
+                            new ConditionExpression("app_name_text", ConditionOperator.Equal, keyName)
                         }
                     },
                     TopCount = 1
@@ -231,7 +231,7 @@ namespace VA.MemberServices.ExternalServices.Plugin
 
                 var results = service.RetrieveMultiple(query);
                 string value = results.Entities.Count > 0
-                    ? results.Entities[0].GetAttributeValue<string>("bah_stringvalue_text")
+                    ? results.Entities[0].GetAttributeValue<string>("app_stringvalue_text")
                     : null;
 
                 _kvpCache[cacheKey] = new CacheEntry
@@ -247,71 +247,71 @@ namespace VA.MemberServices.ExternalServices.Plugin
 
         #endregion
 
-        #region GetMSPKeys – read mcs_setting with cache
+        #region GetApiKeys – read app_setting with cache
 
-        protected class MSPKeys
+        protected class ApiKeys
         {
             public string SubscriptionKey { get; set; }
             public string SubscriptionKeyE { get; set; }
             public string SubscriptionKeyS { get; set; }
         }
 
-        protected MSPKeys GetMSPKeys(IOrganizationService service, ITracingService trace)
+        protected ApiKeys GetApiKeys(IOrganizationService service, ITracingService trace)
         {
-            const string cacheKey = "msp_keys";
+            const string cacheKey = "api_keys";
 
-            if (_mspCache.TryGetValue(cacheKey, out CacheEntry entry) && entry.Expiry > DateTime.UtcNow)
-                return JsonConvert.DeserializeObject<MSPKeys>(entry.Value);
+            if (_apiKeyCache.TryGetValue(cacheKey, out CacheEntry entry) && entry.Expiry > DateTime.UtcNow)
+                return JsonConvert.DeserializeObject<ApiKeys>(entry.Value);
 
-            lock (_mspLock)
+            lock (_apiKeyLock)
             {
-                if (_mspCache.TryGetValue(cacheKey, out entry) && entry.Expiry > DateTime.UtcNow)
-                    return JsonConvert.DeserializeObject<MSPKeys>(entry.Value);
+                if (_apiKeyCache.TryGetValue(cacheKey, out entry) && entry.Expiry > DateTime.UtcNow)
+                    return JsonConvert.DeserializeObject<ApiKeys>(entry.Value);
 
-                // MSP Settings are stored as discrete columns on the mcs_setting row named "MSP Settings".
-                var query = new QueryExpression("mcs_setting")
+                // API settings are stored as discrete columns on the app_setting row named "API Settings".
+                var query = new QueryExpression("app_setting")
                 {
                     ColumnSet = new ColumnSet(
-                        "mcs_name",
-                        "vhacrm_ihubsubscriptionkey",
-                        "vhacrm_ihubsubscriptionkeye",
-                        "vhacrm_ihubsubscriptionkeys",
-                        "vhacrm_pluginsecret"),
+                        "app_name",
+                        "app_subscriptionkey",
+                        "app_subscriptionkeye",
+                        "app_subscriptionkeys",
+                        "app_pluginsecret"),
                     Criteria = new FilterExpression
                     {
                         Conditions =
                         {
-                            new ConditionExpression("mcs_name", ConditionOperator.Equal, "MSP Settings")
+                            new ConditionExpression("app_name", ConditionOperator.Equal, "API Settings")
                         }
                     },
                     TopCount = 1
                 };
 
                 var results = service.RetrieveMultiple(query);
-                var keys = new MSPKeys();
+                var keys = new ApiKeys();
 
                 if (results.Entities.Count > 0)
                 {
                     var entity = results.Entities[0];
 
                     // Non-prod
-                    keys.SubscriptionKey = entity.GetAttributeValue<string>("vhacrm_ihubsubscriptionkey");
+                    keys.SubscriptionKey = entity.GetAttributeValue<string>("app_subscriptionkey");
                     // Prod
-                    keys.SubscriptionKeyE = entity.GetAttributeValue<string>("vhacrm_ihubsubscriptionkeye");
-                    keys.SubscriptionKeyS = entity.GetAttributeValue<string>("vhacrm_ihubsubscriptionkeys");
+                    keys.SubscriptionKeyE = entity.GetAttributeValue<string>("app_subscriptionkeye");
+                    keys.SubscriptionKeyS = entity.GetAttributeValue<string>("app_subscriptionkeys");
 
-                    // vhacrm_pluginsecret is present on the record but is not used for APIM headers here.
+                    // app_pluginsecret is present on the record but is not used for API-management headers here.
                     // It may be used by other integrations.
                 }
 
                 string json = JsonConvert.SerializeObject(keys);
-                _mspCache[cacheKey] = new CacheEntry
+                _apiKeyCache[cacheKey] = new CacheEntry
                 {
                     Value = json,
                     Expiry = DateTime.UtcNow.AddMinutes(KvpCacheTTLMinutes)
                 };
 
-                trace.Trace("Cached MSP keys");
+                trace.Trace("Cached API keys");
                 return keys;
             }
         }
@@ -332,7 +332,7 @@ namespace VA.MemberServices.ExternalServices.Plugin
                 if (_tokenCache.TryGetValue(cacheKey, out entry) && entry.Expiry > DateTime.UtcNow)
                     return entry.Value;
 
-                // Read token credentials from bah_keyvaluepair
+                // Read token credentials from app_keyvaluepair
                 string clientId = GetKVPValue(service, "token_client_id", trace);
                 string clientSecret = GetKVPValue(service, "token_client_secret", trace);
                 string tenantId = GetKVPValue(service, "token_tenantid", trace);
@@ -349,7 +349,7 @@ namespace VA.MemberServices.ExternalServices.Plugin
                     string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(resource))
                 {
                     throw new InvalidPluginExecutionException(
-                        "Missing OAuth token credentials in bah_keyvaluepair (token_client_id, token_client_secret, token_tenantid, token_resource)."
+                        "Missing OAuth token credentials in app_keyvaluepair (token_client_id, token_client_secret, token_tenantid, token_resource)."
                     );
                 }
 
@@ -439,7 +439,7 @@ namespace VA.MemberServices.ExternalServices.Plugin
 
         #region CallExternalService – HTTP with headers
 
-        protected string CallExternalService(string url, string bearerToken, MSPKeys mspKeys, string requestBody, ITracingService trace, IPluginExecutionContext context, IOrganizationService service, out int httpStatusCode)
+        protected string CallExternalService(string url, string bearerToken, ApiKeys apiKeys, string requestBody, ITracingService trace, IPluginExecutionContext context, IOrganizationService service, out int httpStatusCode)
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = HttpMethod ?? "GET";
@@ -449,9 +449,9 @@ namespace VA.MemberServices.ExternalServices.Plugin
             var accept = AcceptHeader;
             if (string.IsNullOrWhiteSpace(accept))
             {
-                // Heuristic: request HTML for iHUB-style endpoints that return raw HTML/markup.
+                // Heuristic: request HTML for hub-style endpoints that return raw HTML/markup.
                 // Still allow JSON to be returned if the service prefers it.
-                bool looksLikeHtmlEndpoint = url.IndexOf("ihub", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool looksLikeHtmlEndpoint = url.IndexOf("hub", StringComparison.OrdinalIgnoreCase) >= 0;
                 accept = looksLikeHtmlEndpoint ? "text/html,application/json" : "application/json";
             }
 
@@ -463,24 +463,24 @@ namespace VA.MemberServices.ExternalServices.Plugin
                 request.Headers.Add("Authorization", "Bearer " + bearerToken);
             }
 
-            // MSP subscription-key headers
-            if (mspKeys != null)
+            // API subscription-key headers
+            if (apiKeys != null)
             {
                 bool isProd = url.StartsWith("https://prod", StringComparison.OrdinalIgnoreCase);
 
                 if (isProd)
                 {
                     // Prod: two separate headers
-                    if (!string.IsNullOrWhiteSpace(mspKeys.SubscriptionKeyE))
-                        request.Headers.Add("Ocp-Apim-Subscription-Key-E", mspKeys.SubscriptionKeyE);
-                    if (!string.IsNullOrWhiteSpace(mspKeys.SubscriptionKeyS))
-                        request.Headers.Add("Ocp-Apim-Subscription-Key-S", mspKeys.SubscriptionKeyS);
+                    if (!string.IsNullOrWhiteSpace(apiKeys.SubscriptionKeyE))
+                        request.Headers.Add("Ocp-Apim-Subscription-Key-E", apiKeys.SubscriptionKeyE);
+                    if (!string.IsNullOrWhiteSpace(apiKeys.SubscriptionKeyS))
+                        request.Headers.Add("Ocp-Apim-Subscription-Key-S", apiKeys.SubscriptionKeyS);
                 }
                 else
                 {
                     // Non-prod: single header
-                    if (!string.IsNullOrWhiteSpace(mspKeys.SubscriptionKey))
-                        request.Headers.Add("Ocp-Apim-Subscription-Key", mspKeys.SubscriptionKey);
+                    if (!string.IsNullOrWhiteSpace(apiKeys.SubscriptionKey))
+                        request.Headers.Add("Ocp-Apim-Subscription-Key", apiKeys.SubscriptionKey);
                 }
             }
 
